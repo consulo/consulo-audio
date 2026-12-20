@@ -3,16 +3,27 @@ package consulo.audio.engine.javax;
 import consulo.application.Application;
 import consulo.component.extension.SPIClassLoaderExtension;
 import consulo.container.plugin.PluginManager;
-import consulo.util.lang.function.ThrowableFunction;
-import consulo.util.lang.function.ThrowableSupplier;
+import consulo.util.lang.function.ThrowingFunction;
+import consulo.util.lang.function.ThrowingSupplier;
 import jakarta.annotation.Nonnull;
 
-import javax.sound.sampled.*;
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Clip;
+import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.UnsupportedAudioFileException;
 import javax.sound.sampled.spi.AudioFileReader;
 import javax.sound.sampled.spi.AudioFileWriter;
 import javax.sound.sampled.spi.FormatConversionProvider;
 import java.io.InputStream;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.ServiceLoader;
+import java.util.Set;
 
 /**
  * @author VISTALL
@@ -103,7 +114,7 @@ public class AudioSystemProxy {
 
     private static <R, T, E extends Throwable> R visitPlugins(Application application,
                                                               Class<T> serviceClass,
-                                                              ThrowableFunction<T, R, E> consumer) throws E {
+                                                              ThrowingFunction<T, R, E> consumer) throws E {
         List<ClassLoader> classLoaders = new ArrayList<>(application.getExtensionPoint(SPIClassLoaderExtension.class).collectMapped(it -> {
             if (it.getTargetClass() == AudioSystem.class) {
                 return PluginManager.getPlugin(it.getClass()).getPluginClassLoader();
@@ -118,7 +129,7 @@ public class AudioSystemProxy {
             ServiceLoader<T> loader = ServiceLoader.load(serviceClass, classLoader);
 
             for (T t : loader) {
-                R result = consumer.apply(t);
+                R result = consumer.applyWithException(t);
                 if (result != null) {
                     return result;
                 }
@@ -128,14 +139,14 @@ public class AudioSystemProxy {
         return null;
     }
 
-    private static <T, E extends Exception> T runUnderSystemClassLoader(@Nonnull ThrowableSupplier<T, E> consumer) throws E {
+    private static <T, E extends Exception> T runUnderSystemClassLoader(@Nonnull ThrowingSupplier<T, E> consumer) throws E {
         Thread currentThread = Thread.currentThread();
 
         ClassLoader old = currentThread.getContextClassLoader();
 
         currentThread.setContextClassLoader(ClassLoader.getSystemClassLoader());
         try {
-            return consumer.get();
+            return consumer.getWithException();
         }
         finally {
             currentThread.setContextClassLoader(old);
